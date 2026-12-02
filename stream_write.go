@@ -129,19 +129,21 @@ func (s *stageFile) size() int64 {
 func (s *stageFile) ReadAt(p []byte, off int64) (int, error) { return s.f.ReadAt(p, off) }
 
 func (s *stageFile) WriteAt(p []byte, off int64) (int, error) {
+	n, err := s.f.WriteAt(p, off)
 	s.mu.Lock()
 	s.version++
 	s.mtime = time.Now().UnixNano()
 	s.mu.Unlock()
-	return s.f.WriteAt(p, off)
+	return n, err
 }
 
 func (s *stageFile) Truncate(size int64) error {
+	err := s.f.Truncate(size)
 	s.mu.Lock()
 	s.version++
 	s.mtime = time.Now().UnixNano()
 	s.mu.Unlock()
-	return s.f.Truncate(size)
+	return err
 }
 
 type stageMeta struct {
@@ -323,11 +325,7 @@ func (w *streamWriter) enqueue(sf *stageFile) {
 	}
 	sf.queued = true
 	sf.mu.Unlock()
-	select {
-	case w.queue <- sf:
-	default:
-		go func() { w.queue <- sf }()
-	}
+	w.queue <- sf
 }
 
 func (w *streamWriter) Pending() int {

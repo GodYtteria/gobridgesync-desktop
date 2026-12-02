@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,7 +82,11 @@ func (c *localCache) scan(root string, ex *excluder, exclude []string, now time.
 			return scanLocalSkipping(root, ex)
 		}
 	}
-	return c.files, slices.Clone(c.unreadable), nil
+	c.mu.Lock()
+	out := maps.Clone(c.files)
+	unreadable := slices.Clone(c.unreadable)
+	c.mu.Unlock()
+	return out, unreadable, nil
 }
 
 func (c *localCache) refresh(root string, ex *excluder, abs string) error {

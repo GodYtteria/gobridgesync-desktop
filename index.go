@@ -65,6 +65,9 @@ func (x *driveIndex) logOp(op indexOp) {
 	if err == nil {
 		_, err = x.wal.Write(append(b, '\n'))
 	}
+	if err == nil {
+		err = x.wal.Sync()
+	}
 	if err != nil {
 		log.Printf("drive index log: %v", err)
 	}
@@ -360,7 +363,6 @@ func (x *driveIndex) full(ctx context.Context, srv *drive.Service) error {
 }
 
 func (x *driveIndex) changes(ctx context.Context, srv *drive.Service) error {
-	var all []*drive.Change
 	token := x.Token
 	for {
 		page, err := srv.Changes.List(token).Spaces("drive").IncludeRemoved(true).PageSize(1000).
@@ -369,12 +371,11 @@ func (x *driveIndex) changes(ctx context.Context, srv *drive.Service) error {
 		if err != nil {
 			return err
 		}
-		all = append(all, page.Changes...)
+		x.apply(page.Changes)
 		if page.NextPageToken != "" {
 			token = page.NextPageToken
 			continue
 		}
-		x.apply(all)
 		if page.NewStartPageToken != x.Token {
 			x.Token, x.dirty = page.NewStartPageToken, true
 		}

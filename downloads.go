@@ -54,7 +54,9 @@ func (s *Syncer) downloadAll(ctx context.Context, jobs []pendingDownload) []erro
 			s.progress(prog)
 		}
 	}
+	s.mu.Lock()
 	report()
+	s.mu.Unlock()
 	ch := make(chan pendingDownload)
 	var wg sync.WaitGroup
 	var errs []error

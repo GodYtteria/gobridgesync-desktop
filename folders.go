@@ -52,6 +52,13 @@ func (r *Remote) ensureFolder(ctx context.Context, srv *drive.Service, dir strin
 					r.mu.Lock()
 					delete(r.idFor, "folder:"+dir)
 					r.mu.Unlock()
+					// Get a fresh ID and let retry loop try again.
+					var nerr error
+					id, nerr = r.newID(ctx, srv, "folder:"+dir)
+					if nerr != nil {
+						return nerr
+					}
+					return cerr
 				}
 			}
 			if cerr == nil {

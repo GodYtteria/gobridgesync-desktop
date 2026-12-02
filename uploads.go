@@ -75,10 +75,13 @@ func (s *Syncer) remoteMoved(ctx context.Context, p string, r RemoteFile) (bool,
 }
 
 func (s *Syncer) upload(ctx context.Context, p string, r *RemoteFile) error {
-	return s.uploadTry(ctx, p, r, true)
+	return s.uploadTry(ctx, p, r, true, 0)
 }
 
-func (s *Syncer) uploadTry(ctx context.Context, p string, r *RemoteFile, freshID bool) error {
+func (s *Syncer) uploadTry(ctx context.Context, p string, r *RemoteFile, freshID bool, depth int) error {
+	if depth >= maxAdoptRetries {
+		return fmt.Errorf("upload %s: gave up after %d adopt retries", p, maxAdoptRetries)
+	}
 	full := s.abs(p)
 	if r != nil {
 		sum, err := fileMD5(full)
@@ -128,11 +131,11 @@ func (s *Syncer) uploadTry(ctx context.Context, p string, r *RemoteFile, freshID
 				s.journal.drop("file:" + p)
 			}
 			if errors.Is(err, errAdoptStale) {
-				return s.upload(ctx, p, &RemoteFile{ID: res.Id, MD5: res.Md5Checksum})
+				return s.uploadTry(ctx, p, &RemoteFile{ID: res.Id, MD5: res.Md5Checksum}, true, depth+1)
 			}
 			if freshID && notFound(err) {
 				s.releaseID(p)
-				return s.uploadTry(ctx, p, r, false)
+				return s.uploadTry(ctx, p, r, false, depth+1)
 			}
 		}
 	} else if r != nil {
@@ -158,11 +161,11 @@ func (s *Syncer) uploadTry(ctx context.Context, p string, r *RemoteFile, freshID
 				s.journal.drop("file:" + p)
 			}
 			if errors.Is(err, errAdoptStale) {
-				return s.upload(ctx, p, &RemoteFile{ID: res.Id, MD5: res.Md5Checksum})
+				return s.uploadTry(ctx, p, &RemoteFile{ID: res.Id, MD5: res.Md5Checksum}, true, depth+1)
 			}
 			if freshID && notFound(err) {
 				s.releaseID(p)
-				return s.uploadTry(ctx, p, r, false)
+				return s.uploadTry(ctx, p, r, false, depth+1)
 			}
 		}
 	}
@@ -290,13 +293,19 @@ func (s *Syncer) uploadAll(ctx context.Context, jobs []pendingUpload) []error {
 				if info, serr := os.Stat(s.abs(j.path)); serr == nil {
 					prog.BytesDone += info.Size()
 				}
+				needSave := false
 				if done++; done%saveEvery == 0 {
-					if serr := s.st.save(s.paths.state()); serr != nil {
-						errs = append(errs, serr)
-					}
+					needSave = true
 				}
 				report()
 				s.mu.Unlock()
+				if needSave {
+					s.mu.Lock()
+					if serr := s.save(); serr != nil {
+						errs = append(errs, serr)
+					}
+					s.mu.Unlock()
+				}
 			}
 		}()
 	}
