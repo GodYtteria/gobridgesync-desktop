@@ -157,12 +157,12 @@ type savingSource struct {
 }
 
 func (s *savingSource) Token() (*oauth2.Token, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	tok, err := s.base.Token()
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if tok.AccessToken != s.last {
 		s.last = tok.AccessToken
 		if err := saveToken(s.p, tok); err != nil {

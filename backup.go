@@ -483,16 +483,22 @@ func (b *Backup) uploadAll(ctx context.Context, jobs []uploadJob) []error {
 					err = nil
 				}
 				emu.Lock()
+				needSave := false
 				if err != nil {
 					errs = append(errs, fmt.Errorf("upload %s: %w", job.rp, err))
 				} else if uploaded++; uploaded%saveEvery == 0 && b.save != nil {
+					needSave = true
+				}
+				emu.Unlock()
+				if needSave {
 					b.mu.Lock()
 					if serr := b.save(); serr != nil {
+						emu.Lock()
 						errs = append(errs, serr)
+						emu.Unlock()
 					}
 					b.mu.Unlock()
 				}
-				emu.Unlock()
 				b.report(func(p *Progress) {
 					p.FilesDone++
 					p.BytesDone += job.lf.Size
@@ -519,6 +525,15 @@ func (b *Backup) folder(ctx context.Context, dir string) (string, error) {
 }
 
 func (b *Backup) upload(ctx context.Context, job uploadJob) error {
+	return b.uploadDepth(ctx, job, 0)
+}
+
+const maxAdoptRetries = 3
+
+func (b *Backup) uploadDepth(ctx context.Context, job uploadJob, depth int) error {
+	if depth >= maxAdoptRetries {
+		return fmt.Errorf("upload %s: gave up after %d adopt retries", job.rp, maxAdoptRetries)
+	}
 	if b.notify != nil {
 		b.notify("upload " + job.rp)
 	}
@@ -551,6 +566,8 @@ func (b *Backup) upload(ctx context.Context, job uploadJob) error {
 			res, err = adoptCreated(ctx, b.srv, t.newID, sum)
 			if errors.Is(err, errAdoptTrashed) {
 				b.journal.drop("file:" + job.rp)
+				b.remote.releaseID("file:" + job.rp)
+				return b.uploadDepth(ctx, job, depth+1)
 			}
 			if notFound(err) {
 				log.Printf("backup: the Drive id reserved for %s no longer exists; a new one is used next time", job.rp)
@@ -558,7 +575,7 @@ func (b *Backup) upload(ctx context.Context, job uploadJob) error {
 			}
 			if errors.Is(err, errAdoptStale) {
 				job.r = &RemoteFile{ID: res.Id, MD5: res.Md5Checksum}
-				return b.upload(ctx, job)
+				return b.uploadDepth(ctx, job, depth+1)
 			}
 		}
 	} else if job.r != nil {
@@ -592,6 +609,8 @@ func (b *Backup) upload(ctx context.Context, job uploadJob) error {
 			res, err = adoptCreated(ctx, b.srv, id, sum)
 			if errors.Is(err, errAdoptTrashed) {
 				b.journal.drop("file:" + job.rp)
+				b.remote.releaseID("file:" + job.rp)
+				return b.uploadDepth(ctx, job, depth+1)
 			}
 			if notFound(err) {
 				log.Printf("backup: the Drive id reserved for %s no longer exists; a new one is used next time", job.rp)
@@ -599,7 +618,7 @@ func (b *Backup) upload(ctx context.Context, job uploadJob) error {
 			}
 			if errors.Is(err, errAdoptStale) {
 				job.r = &RemoteFile{ID: res.Id, MD5: res.Md5Checksum}
-				return b.upload(ctx, job)
+				return b.uploadDepth(ctx, job, depth+1)
 			}
 		}
 	}

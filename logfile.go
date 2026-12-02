@@ -54,7 +54,7 @@ func startLogFile(p Paths) {
 	log.SetOutput(io.MultiWriter(os.Stderr, &rotatingLog{path: p.logFile()}))
 	if f, err := os.OpenFile(p.logFile()+".crash", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
 		debug.SetCrashOutput(f, debug.CrashOptions{})
-		f.Close()
+		// f intentionally kept open — debug.SetCrashOutput needs a live fd.
 	}
 	log.Printf("%s %s starting", releaseName(), version)
 }

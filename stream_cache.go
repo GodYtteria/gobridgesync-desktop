@@ -678,6 +678,9 @@ func driveRangeFetcher(srv *drive.Service, id string) rangeFetcher {
 				resp.Body.Close()
 				return fmt.Errorf("Google Drive did not honor the range request (%s)", resp.Status)
 			}
+			if body != nil {
+				body.Close()
+			}
 			body = resp.Body
 			return nil
 		})

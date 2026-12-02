@@ -19,11 +19,12 @@ import (
 
 func (s *Syncer) deleteRemote(ctx context.Context, p string) error {
 	s.mu.Lock()
-	id := s.st.Files[p].ID
+	e := s.st.Files[p]
+	id, known := e.ID, e.MD5
 	s.mu.Unlock()
-	s.mu.Lock()
-	known := s.st.Files[p].MD5
-	s.mu.Unlock()
+	if id == "" {
+		return nil
+	}
 	var cur *drive.File
 	gerr := new(googleapi.Error)
 	err := retryRead(ctx, func() (err error) {

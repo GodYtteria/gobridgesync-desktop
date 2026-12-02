@@ -33,6 +33,7 @@ func withTimeout[T any](f func() (T, error)) (T, error) {
 	case r := <-ch:
 		return r.v, r.err
 	case <-time.After(keyringTimeout):
+		log.Printf("warning: system keyring did not respond within %s; a background goroutine may be stuck", keyringTimeout)
 		var zero T
 		return zero, errKeyringTimeout
 	}

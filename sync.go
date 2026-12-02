@@ -307,7 +307,17 @@ func (s *Syncer) apply(ctx context.Context, a Action, p string, l LocalFile, r R
 		if err := os.Rename(s.abs(p), dst); err != nil {
 			return err
 		}
-		return s.download(ctx, p, r, &scanView{})
+		if err := s.download(ctx, p, r, &scanView{}); err != nil {
+			// Download failed; restore conflict copy so user keeps a file at the original path.
+			if rerr := os.Rename(dst, s.abs(p)); rerr != nil {
+				log.Printf("conflict %s: could not restore local copy: %v", p, rerr)
+				// Local file is only at dst now; remove stale state so next sync
+				// does not decide to DeleteRemote (which would lose the only copy).
+				delete(s.st.Files, p)
+			}
+			return err
+		}
+		return nil
 	}
 	return nil
 }

@@ -90,8 +90,8 @@ const idBatch = 100
 
 func (r *Remote) newID(ctx context.Context, srv *drive.Service, key string) (string, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if id, ok := r.idFor[key]; ok {
+		r.mu.Unlock()
 		return id, nil
 	}
 	if id, ok := r.journal.get(key); ok {
@@ -99,9 +99,11 @@ func (r *Remote) newID(ctx context.Context, srv *drive.Service, key string) (str
 			r.idFor = map[string]string{}
 		}
 		r.idFor[key] = id
+		r.mu.Unlock()
 		return id, nil
 	}
 	if len(r.ids) == 0 {
+		r.mu.Unlock()
 		var res *drive.GeneratedIds
 		err := retry(ctx, func() error {
 			var err error
@@ -114,7 +116,8 @@ func (r *Remote) newID(ctx context.Context, srv *drive.Service, key string) (str
 		if len(res.Ids) == 0 {
 			return "", errors.New("Google Drive returned no file ids")
 		}
-		r.ids = res.Ids
+		r.mu.Lock()
+		r.ids = append(r.ids, res.Ids...)
 	}
 	if r.idFor == nil {
 		r.idFor = map[string]string{}
@@ -122,6 +125,7 @@ func (r *Remote) newID(ctx context.Context, srv *drive.Service, key string) (str
 	id := r.ids[len(r.ids)-1]
 	r.ids = r.ids[:len(r.ids)-1]
 	r.idFor[key] = id
+	r.mu.Unlock()
 	if err := r.journal.put(key, id); err != nil {
 		return "", err
 	}

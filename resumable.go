@@ -237,6 +237,9 @@ func (r *resumer) upload(ctx context.Context, t uploadTarget, full string, size 
 		}
 		if done != nil {
 			r.sessions.drop(t.key)
+			if onProgress != nil {
+				onProgress(size)
+			}
 			return done, nil
 		}
 		if next <= offset {

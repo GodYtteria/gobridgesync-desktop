@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -49,8 +50,11 @@ func (j *idJournal) get(key string) (string, bool) {
 }
 
 func (j *idJournal) put(key, id string) error {
-	if j == nil || strings.ContainsAny(key, "\t\n") {
+	if j == nil {
 		return nil
+	}
+	if strings.ContainsAny(key, "\t\n") {
+		return fmt.Errorf("idjournal: invalid key %q", key)
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
